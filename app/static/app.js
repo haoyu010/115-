@@ -3,7 +3,31 @@ const $$ = (s) => [...document.querySelectorAll(s)];
 
 let dash = null;
 let recOffset = 0, recLimit = 20, recTotal = 0, recStatus = "", recQuery = "";
-let lastLogId = 0, curView = "home", timer = {};
+let lastLogId = 0, curView = "home", timer = {}, logLevel = "all", allLogs = [];
+
+function copyText(str) {
+  if (!str) return false;
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(str).catch(() => fallbackCopy(str));
+    return true;
+  }
+  return fallbackCopy(str);
+}
+
+function fallbackCopy(str) {
+  try {
+    const ta = document.createElement("textarea");
+    ta.value = str;
+    ta.style.position = "fixed";
+    ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.focus();
+    ta.select();
+    const ok = document.execCommand("copy");
+    document.body.removeChild(ta);
+    return ok;
+  } catch (e) { return false; }
+}
 
 /* ================= 基础 ================= */
 async function api(path, method = "GET", body) {
@@ -108,6 +132,14 @@ function renderStateChip(d) {
   const ok = !!(d.me && d.engine.connected);
   chip.classList.toggle("on", ok);
   $("#stateText").textContent = ok ? (d.me.username ? "@" + d.me.username : "已连接") : "未连接";
+
+  const lchip = $("#liveChip");
+  const live = !!d.engine.live;
+  lchip.classList.toggle("on", live);
+  $("#liveChipText").textContent = live ? "实时同步中" : "未监听";
+
+  const banner = $("#liveBanner");
+  if (banner) banner.classList.toggle("hidden", !ok || live);
 }
 
 function renderHero(latest) {
@@ -140,10 +172,21 @@ function renderHero(latest) {
     ? links.map(u => `<div class="linkLine"><a href="${esc(u)}" target="_blank" rel="noreferrer">${esc(shortLink(u))}</a><button class="copyBtn" data-c="${esc(u)}">复制</button></div>`).join("")
     : '<div class="dim" style="font-size:12px">无直链</div>';
   bindCopy();
+  $("#btnHeroOpen").onclick = () => {
+    if (latest.page) {
+      window.open(latest.page, "_blank", "noreferrer");
+      return;
+    }
+    recQuery = latest.title || "";
+    recOffset = 0; recStatus = "";
+    $("#fSearch").value = recQuery;
+    $$("#segStatus .seg").forEach(s => s.classList.toggle("active", s.dataset.st === ""));
+    switchView("records");
+  };
   $("#btnHeroCopy").onclick = () => {
     const first = (latest.links || [])[0];
     if (!first) return toast("这条没有链接", false);
-    navigator.clipboard.writeText(first);
+    copyText(first);
     toast("已复制链接");
   };
 }
@@ -223,7 +266,7 @@ function renderFeed(recent) {
     const cls = r.status === "hit" ? "badge-ok" : r.status === "no_links" ? "badge-warn" : "badge-err";
     const txt = r.status === "hit" ? "完成" : r.status === "no_links" ? "待补链" : "失败";
     const n = (r.links || []).length;
-    return `<div class="feedItem">
+    return `<div class="feedItem clickable" data-title="${esc(r.title || "")}">
       <div class="feedIcon">${esc(initialOf(r.title))}</div>
       <div class="feedMain">
         <div class="feedName">${esc(r.title || "未识别")}${r.season ? " · " + esc(r.season) : ""}</div>
@@ -232,21 +275,34 @@ function renderFeed(recent) {
       <div class="feedRight"><span class="${cls}">${txt}</span><div class="dim" style="margin-top:2px">${relTime(r.ts)}</div></div>
     </div>`;
   }).join("");
+  $$("#feed .feedItem").forEach(el => el.onclick = () => {
+    if (!el.dataset.title) return;
+    recQuery = el.dataset.title; recOffset = 0; recStatus = "";
+    $("#fSearch").value = recQuery;
+    $$("#segStatus .seg").forEach(s => s.classList.toggle("active", s.dataset.st === ""));
+    switchView("records");
+  });
 }
 
 function renderCtrl(eng) {
   const p = eng.progress || {};
-  $("#progPhase").textContent = p.running ? (p.phase || "运行中") : "空闲";
+  $("#progPhase").textContent = p.running ? (p.phase || "运行中") : (eng.retrying ? "补链中" : "空闲");
   $("#progNum").textContent = `${p.done || 0} / ${p.total || 0}`;
   const pct = p.total ? Math.min(100, Math.round(p.done / p.total * 100)) : 0;
   $("#progFill").style.width = pct + "%";
   $("#progHit").textContent = p.hits || 0;
   $("#progMiss").textContent = p.miss || 0;
-  const live = eng.live;
-  $("#liveTag").className = "dotTag " + (live ? "ok" : "");
+  const live = !!eng.live;
+  $("#liveTag").className = "dotTag " + (live ? "ok" : "warn");
   $("#liveTag").textContent = live ? "监听中" : "未启动";
   $("#btnLiveStart").disabled = live;
   $("#btnLiveStop").disabled = !live;
+  const lm = $("#liveMeta");
+  if (lm) {
+    lm.textContent = live
+      ? `推送 + 轮询双保险 · 上次轮询 ${eng.last_poll_at || "刚启动"} · 本次已同步 ${eng.live_count || 0} 条`
+      : "推送 + 轮询双保险，当前未启动";
+  }
 }
 
 /* ================= 记录 ================= */
@@ -270,6 +326,9 @@ async function loadRecords() {
         `<div class="linkLine"><a href="${esc(u)}" target="_blank" rel="noreferrer" title="${esc(u)}">${esc(shortLink(u))}</a><button class="copyBtn" data-c="${esc(u)}">复制</button></div>`
       ).join("");
       const page = r.page ? `<div class="linkLine"><a href="${esc(r.page)}" target="_blank" rel="noreferrer">📄 资源页</a></div>` : "";
+      const act = (r.status === "no_links" && r.dst_msg)
+        ? `<button class="retryBtn" data-rid="${r.id}">补链</button>`
+        : '<span class="dim">—</span>';
       return `<tr>
         <td class="c-cover"><div class="coverThumb">${esc(initialOf(r.title))}</div></td>
         <td><div class="recName">${esc(r.title || "未识别")}</div><div class="recSrc">${esc(r.src)}/${r.src_msg}</div></td>
@@ -278,17 +337,36 @@ async function loadRecords() {
         <td>${st}</td>
         <td>${links || page || '<span class="dim">—</span>'}</td>
         <td class="c-time dim">${esc((r.ts || "").slice(5, 16))}</td>
+        <td class="c-act">${act}</td>
       </tr>`;
     }).join("");
     bindCopy();
+    $$(".retryBtn").forEach(b => b.onclick = async () => {
+      b.disabled = true;
+      b.textContent = "…";
+      try {
+        const res = await api(`/api/records/${b.dataset.rid}/retry`, "POST");
+        toast(res.ok ? "补链成功！" : "暂未找到新链接", res.ok);
+        loadRecords();
+        loadDash().catch(() => { });
+      } catch (e) {
+        toast(e.message, false);
+        b.disabled = false;
+        b.textContent = "补链";
+      }
+    });
   }
-  $("#pageInfo").textContent = `共 ${recTotal} 条 · 第 ${Math.floor(recOffset / recLimit) + 1} 页`;
+  const pageNum = Math.floor(recOffset / recLimit) + 1;
+  const maxPage = Math.max(1, Math.ceil(recTotal / recLimit));
+  $("#pageInfo").textContent = `共 ${recTotal} 条 · 第 ${pageNum}/${maxPage} 页`;
+  $("#btnPrev").disabled = recOffset <= 0;
+  $("#btnNext").disabled = recOffset + recLimit >= recTotal;
 }
 
 function bindCopy() {
   $$(".copyBtn").forEach(b => b.onclick = (e) => {
     e.stopPropagation();
-    navigator.clipboard.writeText(b.dataset.c || "");
+    copyText(b.dataset.c || "");
     const old = b.textContent;
     b.textContent = "✓";
     setTimeout(() => b.textContent = old, 900);
@@ -306,6 +384,7 @@ function fillConfig(c) {
     $("#fSources").value = (c.sources || []).join(", ");
     $("#fTarget").value = c.target || "";
     $("#fDelay").value = c.delay ?? 2.5;
+    if ($("#fPollInterval")) $("#fPollInterval").value = c.poll_interval ?? 20;
     $("#fPhoto").checked = !!c.with_photo;
     $("#fResolve").checked = !!c.resolve_links;
     $("#fAuto").checked = !!c.auto_start;
@@ -320,7 +399,9 @@ function fillConfig(c) {
     ["解析链接", c.resolve_links ? "开启" : "关闭"],
     ["重传封面", c.with_photo ? "开启" : "关闭"],
     ["发送间隔", (c.delay ?? 2.5) + " 秒"],
+    ["轮询兜底", (c.poll_interval ?? 20) + " 秒"],
     ["自动监听", c.auto_start ? "开启" : "关闭"],
+    ["自动补链", c.auto_retry !== false ? "开启" : "关闭"],
   ];
   $("#cfgEcho").innerHTML = echo.map(([k, v]) => `<div class="kvItem"><span>${esc(k)}</span><b>${esc(v)}</b></div>`).join("");
   if (dash && dash.me) {
@@ -331,30 +412,54 @@ function fillConfig(c) {
 }
 
 /* ================= 日志 ================= */
+function renderLogBox() {
+  const box = $("#logBox");
+  const atBottom = box.scrollTop + box.clientHeight >= box.scrollHeight - 60;
+  const list = logLevel === "err" ? allLogs.filter(l => /失败|error|异常|floodwait/i.test(l.m)) : allLogs;
+  box.innerHTML = list.map(l => {
+    const cls = /失败|error|异常/i.test(l.m) ? "err"
+      : /floodwait|警告/i.test(l.m) ? "warn"
+      : /完成|成功|✓|已连接|已启动|命中/.test(l.m) ? "ok" : "";
+    return `<span class="t">[${l.t}]</span> <span class="${cls}">${esc(l.m)}</span>`;
+  }).join("\n");
+  if (atBottom) box.scrollTop = box.scrollHeight;
+  $("#logCount").textContent = `#${lastLogId}`;
+}
+
 async function loadLogs() {
   try {
     const d = await api(`/api/logs?after=${lastLogId}`);
     if (d.logs && d.logs.length) {
-      const box = $("#logBox");
-      const atBottom = box.scrollTop + box.clientHeight >= box.scrollHeight - 60;
-      let buf = "";
       d.logs.forEach(l => {
-        const cls = /失败|error|异常/i.test(l.m) ? "err" : /完成|成功|✓|已连接/.test(l.m) ? "ok" : "";
-        buf += `<span class="t">[${l.t}]</span> <span class="${cls}">${esc(l.m)}</span>\n`;
+        allLogs.push(l);
         lastLogId = Math.max(lastLogId, l.id);
       });
-      box.insertAdjacentHTML("beforeend", buf);
-      if (box.childNodes.length > 1600) {
-        const keep = [...box.childNodes].slice(-1200);
-        box.innerHTML = ""; keep.forEach(n => box.appendChild(n));
-      }
-      if (atBottom) box.scrollTop = box.scrollHeight;
-      $("#logCount").textContent = "#" + lastLogId;
+      if (allLogs.length > 800) allLogs = allLogs.slice(-600);
+      renderLogBox();
     }
   } catch (e) { }
 }
 
+$$("#segLog .seg").forEach(b => b.onclick = () => {
+  $$("#segLog .seg").forEach(x => x.classList.remove("active"));
+  b.classList.add("active");
+  logLevel = b.dataset.lvl;
+  renderLogBox();
+});
+$("#btnLogBottom").onclick = () => { const b = $("#logBox"); b.scrollTop = b.scrollHeight; };
+$("#btnLogClear").onclick = () => { allLogs = []; renderLogBox(); toast("已清屏"); };
+
 /* ================= 控制 ================= */
+$("#btnLogout").onclick = async () => {
+  try { await api("/api/logout", "POST"); } catch (e) { }
+  clearInterval(timer.dash); clearInterval(timer.log);
+  showLogin(true);
+};
+$("#btnBannerStart").onclick = () => $("#btnLiveStart").click();
+$("#liveChip").onclick = () => {
+  if (dash && dash.engine && dash.engine.live) $("#btnLiveStop").click();
+  else $("#btnLiveStart").click();
+};
 $("#btnRefreshHero").onclick = async () => {
   try { await loadDash(); toast("已刷新"); } catch (e) { toast(e.message, false); }
 };
@@ -391,6 +496,7 @@ $("#btnSave").onclick = async () => {
     sources: $("#fSources").value.split(",").map(s => s.trim()).filter(Boolean),
     target: $("#fTarget").value.trim(),
     delay: parseFloat($("#fDelay").value) || 2.5,
+    poll_interval: parseInt($("#fPollInterval").value) || 20,
     with_photo: $("#fPhoto").checked,
     resolve_links: $("#fResolve").checked,
     auto_start: $("#fAuto").checked,

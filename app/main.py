@@ -53,6 +53,7 @@ async def lifespan(app: FastAPI):
         except Exception as e:
             engine.log(f"自动启动监听失败：{e}")
     yield
+    await engine.stop_live()
     retry_task.cancel()
 
 
@@ -100,6 +101,12 @@ async def auth(resp: Response, password: str = Body(..., embed=True), user: str 
         raise HTTPException(401, "账号或密码错误")
     resp.set_cookie(COOKIE, token(), httponly=True, samesite="lax", max_age=86400 * 30)
     return {"ok": True, "user": APP_USER}
+
+
+@app.post("/api/logout")
+async def logout(resp: Response):
+    resp.delete_cookie(COOKIE)
+    return {"ok": True}
 
 
 @app.get("/api/dashboard")
@@ -156,8 +163,8 @@ async def state(req: Request):
 @app.post("/api/config")
 async def save_config(req: Request, patch: dict = Body(...)):
     guard(req)
-    data = cfg.update(patch)
-    return {"ok": True, "config": {k: ("***" if k == "api_hash" and v else v) for k, v in data.items()}}
+    cfg.update(patch)
+    return {"ok": True, "config": cfg.get(masked=True)}
 
 
 @app.post("/api/login/send_code")
@@ -215,7 +222,16 @@ async def retry(req: Request, limit: int = Body(100, embed=True)):
 async def records(req: Request, limit: int = 30, offset: int = 0, q: str = None, status: str = None):
     guard(req)
     rows = store.list(limit=limit, offset=offset, q=q or None, status=status or None)
-    return {"rows": rows, "total": store.count(status or None)}
+    return {"rows": rows, "total": store.count(status or None, q or None)}
+
+
+@app.post("/api/records/{rec_id}/retry")
+async def retry_record(req: Request, rec_id: int):
+    guard(req)
+    try:
+        return await engine.retry_one(rec_id)
+    except Exception as e:
+        raise HTTPException(400, str(e))
 
 
 @app.get("/api/logs")

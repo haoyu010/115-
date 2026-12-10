@@ -43,7 +43,9 @@
     </nav>
     <div class="topnav__right">
       <div class="searchMini"><span>⌕</span><input id="quickSearch" placeholder="搜片名 / 贴链"><kbd>⌘K</kbd></div>
+      <div class="liveChip" id="liveChip" title="点击切换实时同步"><span class="ldot"></span><b id="liveChipText">未监听</b></div>
       <div class="stateChip" id="stateChip"><span class="sdot"></span><b id="stateText">未连接</b></div>
+      <button class="iconBtn" id="btnLogout" title="退出登录">⎋</button>
     </div>
   </header>
 
@@ -51,6 +53,11 @@
 
     <!-- ---------- 首页 ---------- -->
     <section class="view" id="view-home">
+
+      <div class="alertBanner hidden" id="liveBanner">
+        <span>⚠️ 当前实时监听未启动，源频道新发的资源不会自动同步。</span>
+        <button class="btnPrimary sm" id="btnBannerStart">立即启动实时监听</button>
+      </div>
 
       <!-- 最新搬运 -->
       <div class="heroRow">
@@ -164,6 +171,7 @@
             <button class="btnPrimary" id="btnLiveStart">启动实时监听</button>
             <button class="btnGhost" id="btnLiveStop">停止</button>
           </div>
+          <div class="liveMeta dim" id="liveMeta">推送 + 轮询双保险，未启动</div>
           <div class="progBox">
             <div class="progTop"><span id="progPhase">空闲</span><b id="progNum">0 / 0</b></div>
             <div class="progBar"><i id="progFill"></i></div>
@@ -197,6 +205,7 @@
               <th>状态</th>
               <th>资源链接</th>
               <th class="c-time">时间</th>
+              <th class="c-act">操作</th>
             </tr></thead>
             <tbody id="recBody"></tbody>
           </table>
@@ -241,6 +250,7 @@
           <label class="full">目标频道<input id="fTarget" placeholder="@your_channel 或 -1001234567890"></label>
           <div class="form2">
             <label>发送间隔（秒）<input id="fDelay" type="number" step="0.5" min="0.5" value="2.5"></label>
+            <label>轮询兜底间隔（秒）<input id="fPollInterval" type="number" step="5" min="10" value="20"></label>
           </div>
           <div class="switchLine"><span class="switch"><input id="fPhoto" type="checkbox" checked><i></i></span><span>重传封面图</span></div>
           <div class="switchLine"><span class="switch"><input id="fResolve" type="checkbox" checked><i></i></span><span>解析 115 / ED2K 链接（telegra.ph）</span></div>
@@ -275,7 +285,18 @@
     <!-- ---------- 日志 ---------- -->
     <section class="view hidden" id="view-logs">
       <section class="panel">
-        <div class="panelHead"><div><h3>运行日志</h3><p class="panelSub">实时输出，3s 轮询</p></div><span class="dim" id="logCount">#0</span></div>
+        <div class="panelHead">
+          <div><h3>运行日志</h3><p class="panelSub">实时输出，3s 轮询</p></div>
+          <div class="logTools">
+            <div class="segmented" id="segLog">
+              <button class="seg active" data-lvl="all">全部</button>
+              <button class="seg" data-lvl="err">仅异常</button>
+            </div>
+            <button class="btnGhost sm" id="btnLogBottom">回到底部</button>
+            <button class="btnGhost sm" id="btnLogClear">清屏</button>
+            <span class="dim" id="logCount">#0</span>
+          </div>
+        </div>
         <pre id="logBox" class="terminal"></pre>
       </section>
     </section>

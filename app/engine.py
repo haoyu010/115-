@@ -51,7 +51,14 @@ class Engine:
         self._log_id = 0
         self.live = False
         self._live_task = None
+        self._poll_task = None
+        self._live_ents = []
         self._back_task = None
+        self._retry_lock = asyncio.Lock()
+        self._inflight = set()
+        self.live_since = None
+        self.last_poll_at = None
+        self.live_count = 0
         self.progress = {"running": False, "phase": "", "done": 0, "total": 0, "hits": 0, "miss": 0}
         self._cache = {}
         self._phash = None
@@ -131,7 +138,7 @@ class Engine:
     def _build_text(self, text, block):
         c = self.cfg.raw()
         mark = c.get("strip_mark") or ""
-        lines = [ln for ln in (text or "").split("\n") if mark and mark not in ln or not mark]
+        lines = [ln for ln in (text or "").split("\n") if not mark or mark not in ln]
         body = re.sub(r"\n{3,}", "\n\n", "\n".join(lines).strip())
         out = f"{body}\n\n━━━━━━━━━━━━━━\n{block}" if block else body
         out = re.sub(r"\n{3,}", "\n\n", out).strip()
@@ -141,8 +148,16 @@ class Engine:
         c = self.cfg.raw()
         chat = getattr(msg, "chat", None)
         src = getattr(chat, "username", None) or str(getattr(msg, "chat_id", "?"))
-        if self.store.seen(src, msg.id):
+        dedup_key = (src, msg.id)
+        if dedup_key in self._inflight or self.store.seen(src, msg.id):
             return "skip"
+        self._inflight.add(dedup_key)
+        try:
+            return await self._handle_inner(msg, c, src, dry=dry)
+        finally:
+            self._inflight.discard(dedup_key)
+
+    async def _handle_inner(self, msg, c, src, dry=False):
         text = msg.message or ""
         meta = parse_meta(text)
         date_mmdd = msg.date.strftime("%m-%d")
@@ -157,7 +172,8 @@ class Engine:
                 r = self._cache[key]
             else:
                 r = await asyncio.to_thread(telegraph.try_page, meta["title"], date_mmdd)
-                self._cache[key] = r
+                if r:
+                    self._cache[key] = r
             # 资源页没有 → 用 115 ed2k 全网搜索兜底（内容寻址，同一文件同一 hash）
             if not (r and (r.get("share_links") or r.get("ed2k"))) and c.get("ed2k_cookie"):
                 try:
@@ -206,7 +222,7 @@ class Engine:
             "page": (r or {}).get("url"),
             "status": "hit" if has_links else "no_links",
         })
-        src_tag = "正文直链" if (r and r.get("source") == "inline") else ("资源页" if has_links else "·无链接")
+        src_tag = "正文直链" if (r and r.get("source") == "inline") else ("ed2k全网搜" if (r and r.get("source") == "ed2ksearch") else ("资源页" if has_links else "·无链接"))
         self.log(f"镜像 {src}/{msg.id} -> {target}/{sent.id} {src_tag}")
         await asyncio.sleep(float(c.get("delay") or 2.5))
         return "hit" if has_links else "miss"
@@ -245,52 +261,124 @@ class Engine:
             self.progress["phase"] = "完成"
             self.log(f"回填结束 done={self.progress['done']} hits={self.progress['hits']}")
 
-    async def retry_missing(self, limit=200):
-        c = await self.client_get()
-        target = self.cfg.raw().get("target")
-        rows = self.store.pending_retry(limit)
-        self.log(f"补链任务：{len(rows)} 条")
-        fixed = 0
-        for row in rows:
-            title, date = row["title"], row["date"]
-            r = None
-            # 1) 先回源消息看正文自带链接
+    async def _retry_row(self, c, target, row):
+        title, date = row.get("title"), row.get("date")
+        cfg_raw = self.cfg.raw()
+        r = None
+        # 1) 先回源消息看正文自带链接
+        try:
+            m0 = await c.get_messages(row["src"], ids=row["src_msg"])
+            if m0:
+                inline = telegraph.extract_links(m0.message or "")
+                if inline["total"]:
+                    self.store.set_status(row["src"], row["src_msg"], "hit",
+                                          inline["share_links"] + inline["ed2k"] + inline["magnet"])
+                    self.log(f"补链(正文) {row['src']}/{row['src_msg']} +{inline['total']} 条")
+                    return True
+        except Exception:
+            pass
+        if not title:
+            return False
+        # 2) 再打 telegra.ph
+        r = await asyncio.to_thread(telegraph.try_page, title, date)
+        # 3) 资源页没有 → 用 115 ed2k 全网搜索兜底
+        if not (r and (r.get("share_links") or r.get("ed2k"))) and cfg_raw.get("ed2k_cookie"):
             try:
-                m0 = await c.get_messages(row["src"], ids=row["src_msg"])
-                if m0:
-                    inline = telegraph.extract_links(m0.message or "")
-                    if inline["total"]:
-                        r = inline
-                        self.store.set_status(row["src"], row["src_msg"], "hit",
-                                              inline["share_links"] + inline["ed2k"] + inline["magnet"])
-                        fixed += 1
-                        self.log(f"补链(正文) {row['src']}/{row['src_msg']} +{inline['total']} 条")
-                        continue
-            except Exception:
-                pass
-            # 2) 再打 telegra.ph
-            if not title:
-                continue
-            r = await asyncio.to_thread(telegraph.try_page, title, date)
-            if not r:
-                continue
-            block = telegraph.links_block(r)
-            if not block:
-                continue
-            try:
-                m = await c.get_messages(target, ids=row["dst_msg"])
-                base = (m.message or "").split("\n━━━━━━━━━━━━━━\n")[0]
-                new = self._build_text(base, block)
-                await c.edit_message(target, row["dst_msg"], new, link_preview=True)
-                self.store.set_status(row["src"], row["src_msg"], "hit",
-                                      r.get("share_links", []) + r.get("ed2k", []) + r.get("magnet", []))
-                fixed += 1
-                self.log(f"补链(资源页) {row['src']}/{row['src_msg']} -> {r['url']}")
+                res = await asyncio.to_thread(ed2ksearch.search, title, cfg_raw["ed2k_cookie"])
+                picked = ed2ksearch.pick(res.get("ed2k", []), row.get("season"))
+                if picked:
+                    r = {"share_links": [], "ed2k": [p["ed2k"] for p in picked[:5]],
+                         "magnet": [], "total": len(picked), "url": None, "source": "ed2ksearch"}
             except Exception as e:
-                self.log(f"补链失败 {row['src']}/{row['src_msg']}: {e}")
-            await asyncio.sleep(float(self.cfg.raw().get("delay") or 2.5))
-        self.log(f"补链完成 {fixed}/{len(rows)}")
-        return fixed
+                self.log(f"补链 ed2k 异常 {type(e).__name__}: {e}")
+        if not r:
+            return False
+        block = telegraph.links_block(r)
+        if not block:
+            return False
+        try:
+            m = await c.get_messages(target, ids=row["dst_msg"])
+            base = ((m.message if m else "") or "").split("\n━━━━━━━━━━━━━━\n")[0]
+            new = self._build_text(base, block)
+            await c.edit_message(target, row["dst_msg"], new, link_preview=bool(r.get("url")))
+            self.store.set_status(
+                row["src"], row["src_msg"], "hit",
+                r.get("share_links", []) + r.get("ed2k", []) + r.get("magnet", []),
+                page=r.get("url"),
+            )
+            tag = "ed2k全网搜" if r.get("source") == "ed2ksearch" else "资源页"
+            self.log(f"补链({tag}) {row['src']}/{row['src_msg']} -> {r.get('url') or 'ed2k'}")
+            return True
+        except Exception as e:
+            self.log(f"补链失败 {row['src']}/{row['src_msg']}: {e}")
+            return False
+
+    async def retry_one(self, rec_id):
+        row = self.store.get_by_id(rec_id)
+        if not row:
+            raise RuntimeError("记录不存在")
+        if not row.get("dst_msg"):
+            raise RuntimeError("该记录尚未成功发送到目标频道，无法补链")
+        c = await self.client_get()
+        if not await c.is_user_authorized():
+            raise RuntimeError("未登录")
+        target = self.cfg.raw().get("target")
+        if not target:
+            raise RuntimeError("尚未设置目标频道")
+        ok = await self._retry_row(c, target, row)
+        return {"ok": ok, "id": rec_id}
+
+    async def retry_missing(self, limit=200):
+        if self._retry_lock.locked():
+            self.log("补链任务已在运行，跳过本次触发")
+            return 0
+        async with self._retry_lock:
+            c = await self.client_get()
+            target = self.cfg.raw().get("target")
+            rows = self.store.pending_retry(limit)
+            self.log(f"补链任务：{len(rows)} 条")
+            fixed = 0
+            for row in rows:
+                ok = await self._retry_row(c, target, row)
+                if ok:
+                    fixed += 1
+                    await asyncio.sleep(float(self.cfg.raw().get("delay") or 2.5))
+            self.log(f"补链完成 {fixed}/{len(rows)}")
+            return fixed
+
+    async def _poll_loop(self):
+        """定时轮询兜底：防止未加入公开频道或 Telethon 推送断连导致漏同步"""
+        while self.live:
+            interval = max(10, int(self.cfg.raw().get("poll_interval") or 20))
+            try:
+                c = await self.client_get()
+                if await c.is_user_authorized():
+                    if not self._live_ents:
+                        srcs = self.cfg.raw().get("sources") or []
+                        ents = []
+                        for s in srcs:
+                            try:
+                                ents.append(await c.get_entity(s))
+                            except Exception as e:
+                                self.log(f"轮询解析源 {s} 失败：{e}")
+                        self._live_ents = ents
+                    for ent in list(self._live_ents):
+                        if not self.live:
+                            break
+                        msgs = await c.get_messages(ent, limit=10)
+                        for m in reversed(msgs):
+                            if not (m.message or m.media):
+                                continue
+                            r = await self.handle(m)
+                            if r in ("hit", "miss"):
+                                self.live_count += 1
+                    self.last_poll_at = time.strftime("%H:%M:%S")
+            except asyncio.CancelledError:
+                break
+            except Exception as e:
+                self.last_error = str(e)
+                self.log(f"轮询同步异常 {type(e).__name__}: {e}")
+            await asyncio.sleep(interval)
 
     async def start_live(self):
         if self.live:
@@ -301,20 +389,28 @@ class Engine:
         srcs = self.cfg.raw().get("sources") or []
         ents = []
         for s in srcs:
-            ents.append(await c.get_entity(s))
+            try:
+                ents.append(await c.get_entity(s))
+            except Exception as e:
+                self.log(f"源频道 {s} 解析失败：{e}")
         if not ents:
             raise RuntimeError("没有可用源频道")
+        self._live_ents = ents
 
         async def _on(ev):
             try:
-                await self.handle(ev.message)
+                r = await self.handle(ev.message)
+                if r in ("hit", "miss"):
+                    self.live_count += 1
             except Exception as e:
                 self.log(f"处理异常: {type(e).__name__}: {e}")
 
         c.add_event_handler(_on, events.NewMessage(chats=ents))
         self._live_handler = _on
         self.live = True
-        self.log(f"实时监听已启动 {[getattr(e,'username',None) or e.id for e in ents]}")
+        self.live_since = time.strftime("%Y-%m-%d %H:%M:%S")
+        self._poll_task = asyncio.create_task(self._poll_loop())
+        self.log(f"实时监听已启动（推送+轮询双保险）{[getattr(e,'username',None) or e.id for e in ents]}")
         return True
 
     async def auto_retry_loop(self, interval=None):
@@ -335,17 +431,24 @@ class Engine:
     async def stop_live(self):
         if not self.live:
             return False
+        self.live = False
+        if self._poll_task:
+            self._poll_task.cancel()
+            self._poll_task = None
         try:
             self.client.remove_event_handler(self._live_handler)
         except Exception:
             pass
-        self.live = False
         self.log("实时监听已停止")
         return True
 
     def state(self):
         return {
             "live": self.live,
+            "live_since": self.live_since,
+            "last_poll_at": self.last_poll_at,
+            "live_count": self.live_count,
+            "retrying": self._retry_lock.locked(),
             "progress": self.progress,
             "connected": bool(self.client and self.client.is_connected()),
             "logs": self._log_id,

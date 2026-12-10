@@ -2,12 +2,12 @@ name: tg-mirror
 
 services:
   tg-mirror:
-    image: tg-mirror:${APP_VERSION:-latest}
+    image: ghcr.io/haoyu010/tg-mirror:${APP_VERSION:-latest}
     build:
       context: .
       dockerfile: Dockerfile
       args:
-        VERSION: ${APP_VERSION:-dev}
+        VERSION: ${APP_VERSION:-1.4.0}
         BUILD_DATE: ${BUILD_DATE:-unknown}
     container_name: tg-mirror
     restart: unless-stopped

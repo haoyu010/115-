@@ -58,7 +58,11 @@ def slugify(title):
 
 def shift(date_mmdd, days):
     mm, dd = date_mmdd.split("-")
-    dt = datetime.date(2026, int(mm), int(dd)) + datetime.timedelta(days=days)
+    yr = datetime.date.today().year
+    try:
+        dt = datetime.date(yr, int(mm), int(dd)) + datetime.timedelta(days=days)
+    except ValueError:
+        dt = datetime.date(2024, int(mm), int(dd)) + datetime.timedelta(days=days)
     return dt.strftime("%m-%d")
 
 

@@ -17,9 +17,10 @@ DEFAULTS = {
     "with_photo": True,
     "resolve_links": True,
     "strip_mark": "🔒 链接已隐藏",
-    "auto_start": False,
+    "auto_start": True,
     "auto_retry": True,
     "retry_interval": 1800,
+    "poll_interval": 20,
     "ed2k_cookie": "",
 }
 

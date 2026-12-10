@@ -66,29 +66,49 @@ class Store:
                  rec.get("page"), rec.get("status"), time.strftime("%Y-%m-%d %H:%M:%S")))
             self._conn.commit()
 
-    def set_status(self, src, src_msg, status, links=None, dst_msg=None):
+    def set_status(self, src, src_msg, status, links=None, dst_msg=None, page=None):
         with self._lock:
-            if links is None:
-                self._conn.execute("UPDATE mirror SET status=? WHERE src=? AND src_msg=?",
-                                   (status, src, src_msg))
-            elif dst_msg is None:
-                self._conn.execute("UPDATE mirror SET status=?, links=? WHERE src=? AND src_msg=?",
-                                   (status, json.dumps(links, ensure_ascii=False), src, src_msg))
-            else:
-                self._conn.execute("UPDATE mirror SET status=?, links=?, dst_msg=? WHERE src=? AND src_msg=?",
-                                   (status, json.dumps(links, ensure_ascii=False), dst_msg, src, src_msg))
+            sets = ["status=?"]
+            args = [status]
+            if links is not None:
+                sets.append("links=?")
+                args.append(json.dumps(links, ensure_ascii=False))
+            if dst_msg is not None:
+                sets.append("dst_msg=?")
+                args.append(dst_msg)
+            if page is not None:
+                sets.append("page=?")
+                args.append(page)
+            args.extend([src, src_msg])
+            self._conn.execute(f"UPDATE mirror SET {', '.join(sets)} WHERE src=? AND src_msg=?", args)
             self._conn.commit()
 
-    def list(self, limit=50, offset=0, q=None, status=None):
-        sql = "SELECT * FROM mirror WHERE 1=1"
+    def get_by_id(self, rec_id):
+        r = self._q("SELECT * FROM mirror WHERE id=?", (rec_id,), one=True)
+        if not r:
+            return None
+        try:
+            r["links"] = json.loads(r["links"] or "[]")
+        except Exception:
+            r["links"] = []
+        return r
+
+    def _where(self, q=None, status=None):
+        sql = " WHERE 1=1"
         args = []
         if q:
-            sql += " AND (title LIKE ? OR page LIKE ? OR links LIKE ?)"
-            args += [f"%{q}%"] * 3
-        if status:
+            sql += " AND (title LIKE ? OR page LIKE ? OR links LIKE ? OR season LIKE ?)"
+            args += [f"%{q}%"] * 4
+        if status == "send_error":
+            sql += " AND status LIKE 'send_error%'"
+        elif status:
             sql += " AND status=?"
             args.append(status)
-        sql += " ORDER BY id DESC LIMIT ? OFFSET ?"
+        return sql, args
+
+    def list(self, limit=50, offset=0, q=None, status=None):
+        w, args = self._where(q=q, status=status)
+        sql = f"SELECT * FROM mirror{w} ORDER BY id DESC LIMIT ? OFFSET ?"
         args += [limit, offset]
         rows = self._q(sql, args)
         for r in rows:
@@ -98,10 +118,9 @@ class Store:
                 r["links"] = []
         return rows
 
-    def count(self, status=None):
-        if status:
-            return self._q("SELECT COUNT(*) c FROM mirror WHERE status=?", (status,), one=True)["c"]
-        return self._q("SELECT COUNT(*) c FROM mirror", one=True)["c"]
+    def count(self, status=None, q=None):
+        w, args = self._where(q=q, status=status)
+        return self._q(f"SELECT COUNT(*) c FROM mirror{w}", args, one=True)["c"]
 
     def stats(self):
         rows = self._q("SELECT status, COUNT(*) c FROM mirror GROUP BY status")
