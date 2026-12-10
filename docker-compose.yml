@@ -1,0 +1,34 @@
+name: tg-mirror
+
+services:
+  tg-mirror:
+    image: tg-mirror:${APP_VERSION:-latest}
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        VERSION: ${APP_VERSION:-dev}
+        BUILD_DATE: ${BUILD_DATE:-unknown}
+    container_name: tg-mirror
+    restart: unless-stopped
+    user: "1000:1001"
+    ports:
+      - "18099:8080"
+    volumes:
+      - /vol1/docker/tg-mirror/data:/app/data
+    environment:
+      TZ: Asia/Shanghai
+      DATA_DIR: /app/data
+      APP_USER: "admin"
+      APP_PASSWORD: "admin123"
+      APP_VERSION: ${APP_VERSION:-dev}
+      APP_BUILD: ${BUILD_DATE:-unknown}
+    networks:
+      - tgnet
+
+networks:
+  tgnet:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 10.99.77.0/24

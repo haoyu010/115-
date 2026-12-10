@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TG Mirror · 频道搬运控制台</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+
+<!-- ================= 登录 ================= -->
+<div id="loginPage" class="loginPage hidden">
+  <div class="loginGlow"></div>
+  <div class="loginBox">
+    <div class="loginLogo">
+      <span class="mark">◈</span>
+    </div>
+    <h1>TG Mirror</h1>
+    <p class="loginSub">频道搬运控制台 · 免会员链路解析</p>
+    <div class="loginForm">
+      <input id="loginUser" type="text" placeholder="请输入用户名" value="admin" autocomplete="username">
+      <input id="loginPwd" type="password" placeholder="请输入密码" autocomplete="current-password">
+      <button id="loginBtn" class="btnPrimary block">进入控制台</button>
+    </div>
+    <div id="loginErr" class="loginErr"></div>
+  </div>
+</div>
+
+<!-- ================= 主体 ================= -->
+<div class="shell hidden" id="shell">
+
+  <header class="topnav">
+    <div class="topnav__brand">
+      <span class="brandMark">◈</span>
+      <b>TG Mirror</b>
+      <em id="verLabel">v?</em>
+    </div>
+    <nav class="topnav__pill">
+      <a class="navLink active" data-view="home">首页</a>
+      <a class="navLink" data-view="records">记录<span class="navCount" id="navCount">0</span></a>
+      <a class="navLink" data-view="config">配置</a>
+      <a class="navLink" data-view="logs">日志</a>
+    </nav>
+    <div class="topnav__right">
+      <div class="searchMini"><span>⌕</span><input id="quickSearch" placeholder="搜片名 / 贴链"><kbd>⌘K</kbd></div>
+      <div class="stateChip" id="stateChip"><span class="sdot"></span><b id="stateText">未连接</b></div>
+    </div>
+  </header>
+
+  <main class="page">
+
+    <!-- ---------- 首页 ---------- -->
+    <section class="view" id="view-home">
+
+      <!-- 最新搬运 -->
+      <div class="heroRow">
+        <article class="heroCard" id="heroCard">
+          <div class="heroMedia" id="heroMedia">
+            <span class="heroInitial" id="heroInitial">—</span>
+            <div class="heroBadges" id="heroBadges"></div>
+            <div class="heroScrim"></div>
+          </div>
+          <div class="heroBody">
+            <div class="heroTop">
+              <span class="dotTag ok" id="heroStatus">等待首条</span>
+              <span class="heroTime" id="heroTime">—</span>
+              <button class="iconBtn" id="btnRefreshHero" title="刷新">⟳</button>
+            </div>
+            <h2 id="heroTitle">还没有搬运记录</h2>
+            <p class="heroDesc" id="heroDesc">在配置页填好目标频道后，点右侧「回填」即可开始把源频道内容搬过来，链接会自动从 telegra.ph 解析。</p>
+            <div class="heroLinks" id="heroLinks"></div>
+            <div class="heroActions">
+              <button class="btnPrimary" id="btnHeroOpen">查看详情</button>
+              <button class="btnGhost" id="btnHeroCopy">复制链接</button>
+            </div>
+          </div>
+        </article>
+
+        <div class="statGrid">
+          <div class="statCard">
+            <div class="statLabel">转存命中率</div>
+            <div class="statValue"><b id="stRate">0</b><i>%</i></div>
+            <div class="statFoot" id="stRateFoot">115 / ED2K 解析成功</div>
+          </div>
+          <div class="statCard">
+            <div class="statLabel">今日搬运</div>
+            <div class="statValue"><b id="stToday">0</b></div>
+            <div class="statFoot" id="stTodayFoot">进行中 0 条</div>
+          </div>
+          <div class="statCard">
+            <div class="statLabel">有效直链</div>
+            <div class="statValue"><b id="stHit">0</b></div>
+            <div class="statFoot">累计可用资源链接</div>
+          </div>
+          <div class="statCard wide">
+            <div class="statLabel">近 7 日搬运活力<span class="miniNum" id="stWeek">0 次</span></div>
+            <div class="sparkBars" id="sparkBars"></div>
+            <div class="sparkAxis" id="sparkAxis"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 流程 -->
+      <div class="flowRow">
+        <div class="flowCard">
+          <div class="flowNum">01</div>
+          <div class="flowTitle">频道采集</div>
+          <div class="flowVal" id="flowSrcCount">0 个源</div>
+          <div class="flowFoot" id="flowSrc">Ms20260601</div>
+        </div>
+        <div class="flowCard">
+          <div class="flowNum">02</div>
+          <div class="flowTitle">链接解析</div>
+          <div class="flowVal" id="flowResolve">telegra.ph</div>
+          <div class="flowFoot" id="flowResolveFoot">免会员公开页</div>
+        </div>
+        <div class="flowCard">
+          <div class="flowNum">03</div>
+          <div class="flowTitle">搬运下发</div>
+          <div class="flowVal" id="flowTotal">0</div>
+          <div class="flowFoot" id="flowTarget">目标未设置</div>
+        </div>
+        <div class="flowCard">
+          <div class="flowNum">04</div>
+          <div class="flowTitle">队列状态</div>
+          <div class="flowVal" id="flowQueue">平稳</div>
+          <div class="flowFoot" id="flowQueueFoot">排队 0 · 失败 0</div>
+        </div>
+      </div>
+
+      <!-- 正在搬运 -->
+      <section class="panel">
+        <div class="panelHead">
+          <div>
+            <h3>正在搬运</h3>
+            <p class="panelSub">点击卡片直接查看该片的资源链接</p>
+          </div>
+          <a class="panelLink" data-view="records">全部记录 →</a>
+        </div>
+        <div class="subWall" id="subWall"></div>
+      </section>
+
+      <!-- 最近动态 + 控制 -->
+      <div class="twoCol">
+        <section class="panel">
+          <div class="panelHead">
+            <div><h3>最近搬运动态</h3><p class="panelSub">最新 5 条处理流水</p></div>
+            <a class="panelLink" data-view="records">全部记录 →</a>
+          </div>
+          <div class="feed" id="feed"></div>
+        </section>
+
+        <section class="panel">
+          <div class="panelHead">
+            <div><h3>搬运控制</h3><p class="panelSub">回填历史 / 补链 / 实时监听</p></div>
+            <span class="dotTag" id="liveTag">未启动</span>
+          </div>
+          <div class="ctrlRow">
+            <input id="backfillN" type="number" value="50" min="1" max="2000" class="inp">
+            <button class="btnPrimary" id="btnBackfill">回填最近 N 条</button>
+            <button class="btnGhost" id="btnRetry">补链</button>
+          </div>
+          <div class="ctrlRow">
+            <button class="btnPrimary" id="btnLiveStart">启动实时监听</button>
+            <button class="btnGhost" id="btnLiveStop">停止</button>
+          </div>
+          <div class="progBox">
+            <div class="progTop"><span id="progPhase">空闲</span><b id="progNum">0 / 0</b></div>
+            <div class="progBar"><i id="progFill"></i></div>
+            <div class="progFoot"><span>命中 <b id="progHit">0</b></span><span>无链 <b id="progMiss">0</b></span></div>
+          </div>
+        </section>
+      </div>
+    </section>
+
+    <!-- ---------- 记录 ---------- -->
+    <section class="view hidden" id="view-records">
+      <div class="filterBar">
+        <div class="searchBox"><span>⌕</span><input id="fSearch" placeholder="搜索片名 / 115 链接 / 资源页"></div>
+        <div class="segmented" id="segStatus">
+          <button class="seg active" data-st="">全部</button>
+          <button class="seg" data-st="hit">已带链接</button>
+          <button class="seg" data-st="no_links">待补链</button>
+          <button class="seg" data-st="send_error">失败</button>
+        </div>
+        <button class="btnGhost" id="btnRefreshRec">刷新</button>
+      </div>
+
+      <section class="panel tablePanel">
+        <div class="tableWrap">
+          <table>
+            <thead><tr>
+              <th class="c-cover"></th>
+              <th>片名</th>
+              <th>季集</th>
+              <th>质量</th>
+              <th>状态</th>
+              <th>资源链接</th>
+              <th class="c-time">时间</th>
+            </tr></thead>
+            <tbody id="recBody"></tbody>
+          </table>
+          <div class="empty hidden" id="recEmpty">
+            <div class="emptyIcon">▤</div>
+            <b>暂无记录</b>
+            <span>去首页点「回填最近 N 条」开始搬运</span>
+          </div>
+        </div>
+        <div class="pager">
+          <span class="dim" id="pageInfo">共 0 条</span>
+          <div><button class="btnGhost sm" id="btnPrev">上一页</button><button class="btnGhost sm" id="btnNext">下一页</button></div>
+        </div>
+      </section>
+    </section>
+
+    <!-- ---------- 配置 ---------- -->
+    <section class="view hidden" id="view-config">
+      <div class="twoCol">
+        <section class="panel">
+          <div class="panelHead"><div><h3>Telegram API</h3><p class="panelSub">my.telegram.org → API development tools</p></div></div>
+          <div class="form2">
+            <label>api_id<input id="fApiId" placeholder="1234567"></label>
+            <label>api_hash<input id="fApiHash" placeholder="留空则不修改"></label>
+          </div>
+          <div class="divider"></div>
+          <div class="panelHead"><div><h3>账号登录</h3><p class="panelSub" id="loginStateText">-</p></div></div>
+          <div class="form3">
+            <label>手机号<input id="fPhone" placeholder="+1205xxxxxxx"></label>
+            <label>验证码<input id="fCode" placeholder="5 位"></label>
+            <label>两步密码<input id="f2fa" type="password" placeholder="可空"></label>
+          </div>
+          <div class="ctrlRow">
+            <button class="btnGhost" id="btnSendCode">发送验证码</button>
+            <button class="btnPrimary" id="btnVerify">登录账号</button>
+          </div>
+        </section>
+
+        <section class="panel">
+          <div class="panelHead"><div><h3>搬运通道</h3><p class="panelSub">源频道 → 目标频道</p></div></div>
+          <label class="full">源频道（逗号分隔多个）<input id="fSources" placeholder="Ms20260601, other_channel"></label>
+          <label class="full">目标频道<input id="fTarget" placeholder="@your_channel 或 -1001234567890"></label>
+          <div class="form2">
+            <label>发送间隔（秒）<input id="fDelay" type="number" step="0.5" min="0.5" value="2.5"></label>
+          </div>
+          <div class="switchLine"><span class="switch"><input id="fPhoto" type="checkbox" checked><i></i></span><span>重传封面图</span></div>
+          <div class="switchLine"><span class="switch"><input id="fResolve" type="checkbox" checked><i></i></span><span>解析 115 / ED2K 链接（telegra.ph）</span></div>
+          <div class="switchLine"><span class="switch"><input id="fAuto" type="checkbox"><i></i></span><span>容器启动时自动开监听</span></div>
+          <div class="switchLine"><span class="switch"><input id="fAutoRetry" type="checkbox" checked><i></i></span><span>自动补链（每 30 分钟重试待补链）</span></div>
+          <label class="full">115 Cookie（ed2k 全网搜索兜底，可选）<input id="fEd2kCookie" placeholder="粘贴 115.com 登录后的 Cookie；留空则不启用"></label>
+          <div class="ctrlRow">
+            <button class="btnPrimary" id="btnSave">保存配置</button>
+            <span id="cfgMsg" class="dim"></span>
+          </div>
+        </section>
+      </div>
+
+      <section class="panel">
+        <div class="panelHead">
+          <div><h3>ed2k 全网搜索</h3><p class="panelSub">会员墙后面的资源：用同名文件在全网搜到同一个 MD4 hash，拿到的是同一个文件</p></div>
+        </div>
+        <div class="ctrlRow">
+          <input id="ed2kKw" class="inp wide" placeholder="片名，如 十二封信">
+          <input id="ed2kSeason" class="inp" placeholder="S01E15">
+          <button class="btnPrimary" id="btnEd2k">搜 ed2k</button>
+        </div>
+        <div class="ed2kOut" id="ed2kOut"></div>
+      </section>
+
+      <section class="panel">
+        <div class="panelHead"><div><h3>当前生效配置</h3><p class="panelSub">只读，改完上面记得保存</p></div></div>
+        <div class="kvGrid" id="cfgEcho"></div>
+      </section>
+    </section>
+
+    <!-- ---------- 日志 ---------- -->
+    <section class="view hidden" id="view-logs">
+      <section class="panel">
+        <div class="panelHead"><div><h3>运行日志</h3><p class="panelSub">实时输出，3s 轮询</p></div><span class="dim" id="logCount">#0</span></div>
+        <pre id="logBox" class="terminal"></pre>
+      </section>
+    </section>
+
+  </main>
+</div>
+
+<div id="toast" class="toast"></div>
+<script src="/static/app.js"></script>
+</body>
+</html>
