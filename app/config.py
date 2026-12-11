@@ -22,9 +22,14 @@ DEFAULTS = {
     "retry_interval": 1800,
     "poll_interval": 20,
     "ed2k_cookie": "",
+    # MediaScout 资源搜索（q 接口，按片名直取明文直链）
+    "ms_user": "",
+    "ms_pass": "",
+    "ms_enabled": True,
+    "ms_max_links": 5,
 }
 
-SECRET_KEYS = ("api_hash", "ed2k_cookie")
+SECRET_KEYS = ("api_hash", "ed2k_cookie", "ms_pass")
 
 
 class Config:

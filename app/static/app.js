@@ -391,6 +391,10 @@ function fillConfig(c) {
     $("#fAutoRetry").checked = c.auto_retry !== false;
     $("#fEd2kCookie").placeholder = c.ed2k_cookie
       ? ("已保存 " + c.ed2k_cookie) : "粘贴 115.com 登录后的 Cookie；留空则不启用";
+    if ($("#fMsUser")) $("#fMsUser").value = c.ms_user || "";
+    if ($("#fMsPass")) $("#fMsPass").placeholder = c.ms_pass ? ("已保存 " + c.ms_pass) : "留空表示不修改";
+    if ($("#fMsMax")) $("#fMsMax").value = c.ms_max_links ?? 5;
+    if ($("#fMsEnabled")) $("#fMsEnabled").checked = c.ms_enabled !== false;
     if (c.phone) $("#fPhone").value = c.phone;
   }
   const echo = [
@@ -402,6 +406,7 @@ function fillConfig(c) {
     ["轮询兜底", (c.poll_interval ?? 20) + " 秒"],
     ["自动监听", c.auto_start ? "开启" : "关闭"],
     ["自动补链", c.auto_retry !== false ? "开启" : "关闭"],
+    ["MediaScout 直链", c.ms_enabled === false ? "关闭" : (c.ms_user ? "开启 · " + c.ms_user : "未配账号")],
   ];
   $("#cfgEcho").innerHTML = echo.map(([k, v]) => `<div class="kvItem"><span>${esc(k)}</span><b>${esc(v)}</b></div>`).join("");
   if (dash && dash.me) {
@@ -501,20 +506,45 @@ $("#btnSave").onclick = async () => {
     resolve_links: $("#fResolve").checked,
     auto_start: $("#fAuto").checked,
     auto_retry: $("#fAutoRetry").checked,
+    ms_enabled: $("#fMsEnabled").checked,
+    ms_user: $("#fMsUser").value.trim(),
+    ms_max_links: parseInt($("#fMsMax").value) || 5,
   };
   const h = $("#fApiHash").value.trim();
   if (h) patch.api_hash = h;
   const ck = $("#fEd2kCookie").value.trim();
   if (ck) patch.ed2k_cookie = ck;
+  const mp = $("#fMsPass").value.trim();
+  if (mp) patch.ms_pass = mp;
   try {
     await api("/api/config", "POST", patch);
     $("#fApiHash").value = "";
     $("#fEd2kCookie").value = "";
+    $("#fMsPass").value = "";
     $("#cfgMsg").textContent = "✓ 已保存";
     toast("配置已保存");
     await loadDash();
     fillConfig(dash.config);
   } catch (e) { $("#cfgMsg").textContent = "✗ " + e.message; toast(e.message, false); }
+};
+
+if ($("#btnMsTest")) $("#btnMsTest").onclick = async () => {
+  const msg = $("#msMsg");
+  msg.textContent = "测试中…";
+  try {
+    const body = {
+      user: $("#fMsUser").value.trim(),
+      pass: $("#fMsPass").value.trim(),
+    };
+    const r = await api("/api/ms/test", "POST", body);
+    if (r.ok) {
+      msg.textContent = `✓ 登录成功 · 积分 ${r.credits ?? "?"} · 搜索${r.search_ok ? "命中 " + r.sample + " 条" : "无结果"}`;
+      toast("MediaScout 账号可用");
+    } else {
+      msg.textContent = "✗ " + (r.error || "失败");
+      toast(r.error || "失败", false);
+    }
+  } catch (e) { msg.textContent = "✗ " + e.message; toast(e.message, false); }
 };
 
 $("#btnSendCode").onclick = async () => {

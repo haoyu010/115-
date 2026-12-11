@@ -16,11 +16,21 @@ from telethon import TelegramClient, events
 from telethon.errors import (FloodWaitError, PhoneCodeInvalidError, PhoneCodeExpiredError,
                              SessionPasswordNeededError)
 
-from . import ed2ksearch, telegraph
+from . import ed2ksearch, msapi, telegraph
 from .config import DATA_DIR
 
 SEND_TEXT_MAX = 4000
 CAPTION_MAX = 1000
+
+
+_TAGS = {"inline": "正文直链", "msq": "msq直链", "ed2ksearch": "ed2k全网搜"}
+
+
+def _tag_of(r):
+    """链接来源标签，用于日志"""
+    if not r:
+        return "无"
+    return _TAGS.get(r.get("source"), "资源页")
 
 
 def parse_meta(text):
@@ -167,14 +177,26 @@ class Engine:
         if inline["total"]:
             r = inline
         elif c.get("resolve_links") and meta["title"]:
-            key = (meta["title"], date_mmdd)
-            if key in self._cache:
-                r = self._cache[key]
-            else:
-                r = await asyncio.to_thread(telegraph.try_page, meta["title"], date_mmdd)
-                if r:
-                    self._cache[key] = r
-            # 资源页没有 → 用 115 ed2k 全网搜索兜底（内容寻址，同一文件同一 hash）
+            # 1) MediaScout q 搜索优先：返回明文直链，不扣积分、不校验是否已解锁
+            if c.get("ms_enabled", True) and c.get("ms_user") and c.get("ms_pass"):
+                try:
+                    r = await asyncio.to_thread(
+                        msapi.lookup, meta["title"], meta["season"],
+                        c["ms_user"], c["ms_pass"], int(c.get("ms_max_links") or 5))
+                    if r:
+                        self.log(f"msq 命中 {r['total']} 条：{meta['title']} {meta['season']}")
+                except Exception as e:
+                    self.log(f"msq 异常 {type(e).__name__}: {e}")
+            # 2) 资源页兜底
+            if not r:
+                key = (meta["title"], date_mmdd)
+                if key in self._cache:
+                    r = self._cache[key]
+                else:
+                    r = await asyncio.to_thread(telegraph.try_page, meta["title"], date_mmdd)
+                    if r:
+                        self._cache[key] = r
+            # 3) 115 ed2k 全网搜索兜底（内容寻址，同一文件同一 hash）
             if not (r and (r.get("share_links") or r.get("ed2k"))) and c.get("ed2k_cookie"):
                 try:
                     res = await asyncio.to_thread(ed2ksearch.search, meta["title"], c["ed2k_cookie"])
@@ -191,7 +213,7 @@ class Engine:
         out = self._build_text(text, block)
 
         if dry:
-            src_tag = "正文直链" if (r and r.get("source") == "inline") else ("telegra.ph" if r else "无")
+            src_tag = _tag_of(r) if has_links else "无"
             self.log(f"[dry] {src}/{msg.id} {meta['title']} {date_mmdd} -> {'HIT(' + src_tag + ')' if has_links else 'MISS'}")
             return "dry"
 
@@ -222,7 +244,7 @@ class Engine:
             "page": (r or {}).get("url"),
             "status": "hit" if has_links else "no_links",
         })
-        src_tag = "正文直链" if (r and r.get("source") == "inline") else ("ed2k全网搜" if (r and r.get("source") == "ed2ksearch") else ("资源页" if has_links else "·无链接"))
+        src_tag = _tag_of(r) if has_links else "·无链接"
         self.log(f"镜像 {src}/{msg.id} -> {target}/{sent.id} {src_tag}")
         await asyncio.sleep(float(c.get("delay") or 2.5))
         return "hit" if has_links else "miss"
@@ -279,9 +301,21 @@ class Engine:
             pass
         if not title:
             return False
-        # 2) 再打 telegra.ph
-        r = await asyncio.to_thread(telegraph.try_page, title, date)
-        # 3) 资源页没有 → 用 115 ed2k 全网搜索兜底
+        # 2) MediaScout q 搜索优先（明文直链，不扣积分）
+        if cfg_raw.get("ms_enabled", True) and cfg_raw.get("ms_user") and cfg_raw.get("ms_pass"):
+            try:
+                r = await asyncio.to_thread(
+                    msapi.lookup, title, row.get("season") or "",
+                    cfg_raw["ms_user"], cfg_raw["ms_pass"],
+                    int(cfg_raw.get("ms_max_links") or 5))
+                if r:
+                    self.log(f"补链 msq 命中 {r['total']} 条：{title} {row.get('season') or ''}")
+            except Exception as e:
+                self.log(f"补链 msq 异常 {type(e).__name__}: {e}")
+        # 3) 资源页兜底
+        if not r:
+            r = await asyncio.to_thread(telegraph.try_page, title, date)
+        # 4) 115 ed2k 全网搜索兜底
         if not (r and (r.get("share_links") or r.get("ed2k"))) and cfg_raw.get("ed2k_cookie"):
             try:
                 res = await asyncio.to_thread(ed2ksearch.search, title, cfg_raw["ed2k_cookie"])

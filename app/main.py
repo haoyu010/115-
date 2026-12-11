@@ -13,7 +13,7 @@ from fastapi import Body, FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import ed2ksearch
+from . import ed2ksearch, msapi
 from .config import Config
 from .engine import Engine
 from .store import Store
@@ -93,6 +93,34 @@ async def ed2k_search(req: Request, body: dict = Body(...)):
         "count": len(picked),
         "results": picked,
     }
+
+
+@app.post("/api/ms/test")
+async def ms_test(req: Request, body: dict = Body(default={})):
+    """测试 MediaScout 账号能否登录 + q 搜索是否可用"""
+    guard(req)
+    c = cfg.raw()
+    user = (body.get("user") or c.get("ms_user") or "").strip()
+    pwd = (body.get("pass") or c.get("ms_pass") or "").strip()
+    return await asyncio.to_thread(msapi.probe, user, pwd)
+
+
+@app.post("/api/ms/search")
+async def ms_search(req: Request, body: dict = Body(...)):
+    """按片名直接搜，用于页面排查某部剧能不能拿到直链"""
+    guard(req)
+    kw = (body.get("keyword") or "").strip()
+    if not kw:
+        raise HTTPException(400, "keyword 必填")
+    c = cfg.raw()
+    r = await asyncio.to_thread(
+        msapi.lookup, kw, body.get("season") or "",
+        c.get("ms_user") or "", c.get("ms_pass") or "",
+        int(c.get("ms_max_links") or 5), 0)
+    if not r:
+        return {"ok": False, "count": 0, "results": []}
+    links = (r.get("share_links") or []) + (r.get("ed2k") or []) + (r.get("magnet") or [])
+    return {"ok": True, "count": len(links), "results": links}
 
 
 @app.post("/api/auth")

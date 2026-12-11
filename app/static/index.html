@@ -257,6 +257,21 @@
           <div class="switchLine"><span class="switch"><input id="fAuto" type="checkbox"><i></i></span><span>容器启动时自动开监听</span></div>
           <div class="switchLine"><span class="switch"><input id="fAutoRetry" type="checkbox" checked><i></i></span><span>自动补链（每 30 分钟重试待补链）</span></div>
           <label class="full">115 Cookie（ed2k 全网搜索兜底，可选）<input id="fEd2kCookie" placeholder="粘贴 115.com 登录后的 Cookie；留空则不启用"></label>
+
+          <div class="panelHead" style="margin-top:22px">
+            <div><h3>直链来源 · MediaScout</h3>
+              <p class="panelSub">按片名搜索直接取明文直链，不扣积分、不校验是否已解锁</p></div>
+          </div>
+          <label class="full">MediaScout 账号<input id="fMsUser" placeholder="例如 xiaoxu"></label>
+          <div class="form2">
+            <label>密码<input id="fMsPass" type="password" placeholder="留空表示不修改已保存的密码"></label>
+            <label>每部最多直链<input id="fMsMax" type="number" min="1" max="20" value="5"></label>
+          </div>
+          <div class="switchLine"><span class="switch"><input id="fMsEnabled" type="checkbox" checked><i></i></span><span>启用 MediaScout 直链（优先于 telegra.ph 与 ed2k 兜底）</span></div>
+          <div class="ctrlRow">
+            <button class="btn" id="btnMsTest">测试账号</button>
+            <span id="msMsg" class="dim"></span>
+          </div>
           <div class="ctrlRow">
             <button class="btnPrimary" id="btnSave">保存配置</button>
             <span id="cfgMsg" class="dim"></span>
