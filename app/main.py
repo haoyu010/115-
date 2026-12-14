@@ -292,9 +292,9 @@ app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
 @app.middleware("http")
 async def _no_cache_static(request: Request, call_next):
-    """静态文件不许浏览器拿旧缓存（改版后 app.js 老缓存会导致新按钮没反应）"""
+    """html/静态文件都不许浏览器拿旧缓存（改版后老 app.js 缓存会导致新按钮没反应）"""
     resp = await call_next(request)
-    if request.url.path.startswith("/static/"):
+    if request.url.path.startswith("/static/") or request.url.path == "/":
         resp.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
     return resp
 
