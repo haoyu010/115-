@@ -40,6 +40,16 @@ HEADER_BASE = {
 _cache: dict[tuple, tuple[float, dict]] = {}
 _clients: dict[tuple, "_Client"] = {}
 _lock = threading.Lock()
+_down_until = 0.0  # 上游挂了就别一遍遍打（熔断），过一会再试
+
+
+def _up() -> bool:
+    return time.time() >= _down_until
+
+
+def _trip(sec: int = 60):
+    global _down_until
+    _down_until = time.time() + sec
 
 
 class _Client:
@@ -254,6 +264,9 @@ def search_items(keyword: str, user: str = "", pwd: str = "", ttl: int = 30) -> 
     hit = _cache.get(ck)
     if hit and (now - hit[0]) < ttl:
         return hit[1] or {"ok": True, "count": 0, "data": []}
+    if not _up():
+        return {"ok": False, "count": 0, "data": [],
+                "error": "上游 MediaScout 暂时没响应，稍等再试"}
     cl = _client(user, pwd)
     cl.throttle()
     d = None
@@ -261,6 +274,7 @@ def search_items(keyword: str, user: str = "", pwd: str = "", ttl: int = 30) -> 
         d = cl.get("/api/user/resources/1?q=" + urllib.parse.quote(kw))
         if isinstance(d, dict):
             break
+        _trip(60)
         time.sleep(1.5)
     if not isinstance(d, dict):
         return {"ok": False, "count": 0, "data": [],
