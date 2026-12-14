@@ -547,6 +547,68 @@ if ($("#btnMsTest")) $("#btnMsTest").onclick = async () => {
   } catch (e) { msg.textContent = "✗ " + e.message; toast(e.message, false); }
 };
 
+/* ================= MediaScout 全站搜索 ================= */
+let msGData = [], msGType = "all";
+
+function msGRender() {
+  const out = $("#msGOut");
+  if (!out) return;
+  const arr = (msGData || []).filter(x => msGType === "all" || String(x.type) === msGType);
+  if (!arr.length) {
+    out.innerHTML = '<div class="dim" style="padding:20px 0;font-size:12.5px">没有结果，换个词试试</div>';
+    $("#msGCount").textContent = "";
+    return;
+  }
+  $("#msGCount").textContent = `共 ${msGData.length} 条 · 当前分类 ${arr.length} 条`;
+  out.innerHTML = arr.map(x => {
+    const isE = String(x.type) === "ed2k";
+    const chips = [];
+    if (x.quality) chips.push(`<span class="chip q">${esc(x.quality)}</span>`);
+    if (x.season_episode) chips.push(`<span class="chip">${esc(x.season_episode)}</span>`);
+    if (x.size) chips.push(`<span class="chip">${esc(x.size)}</span>`);
+    if (x.file_count) chips.push(`<span class="chip">${esc(x.file_count)} 个文件</span>`);
+    if (x.sharer) chips.push(`<span class="chip">分享者 ${esc(x.sharer)}</span>`);
+    if (x.time) chips.push(`<span class="chip">${esc(x.time)}</span>`);
+    return `<div class="mgCard">
+      <div class="mgTop"><div class="mgTitle">${esc(x.title || "(无标题)")}</div>
+        <span class="mgTag ${isE ? "e" : "s"}">${isE ? "ED2K" : "115 分享"}</span></div>
+      <div class="mgMeta">${chips.join("")}</div>
+      <div class="linkLine"><a href="${esc(x.link || "")}" target="_blank" rel="noreferrer">${esc(shortLink(x.link || ""))}</a>
+        <button class="copyBtn" data-c="${esc(x.link || "")}">复制</button></div>
+    </div>`;
+  }).join("");
+  bindCopy();
+}
+
+async function msGlobalSearch() {
+  const kw = $("#msGw").value.trim();
+  if (!kw) return toast("先填关键词", false);
+  const out = $("#msGOut");
+  out.innerHTML = '<div class="dim" style="padding:20px 0;font-size:12.5px">搜索中…</div>';
+  try {
+    const d = await api("/api/ms/global?q=" + encodeURIComponent(kw));
+    if (!d.ok) {
+      out.innerHTML = `<div class="dim" style="padding:20px 0;font-size:12.5px">${esc(d.error || "搜索失败（检查配置页 MediaScout 账号）")}</div>`;
+      return;
+    }
+    msGData = d.data || [];
+    msGType = "all";
+    $$("#msGType .seg").forEach(s => s.classList.toggle("active", s.dataset.t === "all"));
+    msGRender();
+  } catch (e) {
+    out.innerHTML = `<div class="dim" style="padding:20px 0;font-size:12.5px">${esc(e.message)}</div>`;
+  }
+}
+
+if ($("#btnMsGlobal")) $("#btnMsGlobal").onclick = msGlobalSearch;
+if ($("#msGw")) $("#msGw").addEventListener("keydown", e => { if (e.key === "Enter") msGlobalSearch(); });
+$$("#msGType .seg").forEach(b => b.onclick = () => {
+  $$("#msGType .seg").forEach(x => x.classList.remove("active"));
+  b.classList.add("active");
+  msGType = b.dataset.t;
+  msGRender();
+});
+
 $("#btnSendCode").onclick = async () => {
   try {
     const r = await api("/api/login/send_code", "POST", { phone: $("#fPhone").value.trim() });

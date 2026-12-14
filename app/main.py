@@ -123,6 +123,19 @@ async def ms_search(req: Request, body: dict = Body(...)):
     return {"ok": True, "count": len(links), "results": links}
 
 
+@app.get("/api/ms/global")
+async def ms_global(req: Request, q: str = ""):
+    """搜索页：MediaScout 全站关键字搜索，返回原始条目列表"""
+    guard(req)
+    kw = (q or "").strip()
+    if not kw:
+        return {"ok": True, "count": 0, "data": []}
+    c = cfg.raw()
+    return await asyncio.to_thread(
+        msapi.search_items, kw,
+        c.get("ms_user") or "", c.get("ms_pass") or "")
+
+
 @app.post("/api/auth")
 async def auth(resp: Response, password: str = Body(..., embed=True), user: str = Body("admin", embed=True)):
     if user != APP_USER or password != APP_PASSWORD:

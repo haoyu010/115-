@@ -303,6 +303,17 @@ tbody tr:hover td{background:#fbfdfe}
   box-shadow:var(--sh-lg);pointer-events:none;transition:.28s var(--ease);z-index:200}
 .toast.show{opacity:1;transform:translate(-50%,0)}
 
+/* ---------- MediaScout 搜索 ---------- */
+.mgCard{display:flex;flex-direction:column;gap:6px;padding:10px 12px;border:1px solid var(--border);
+  border-radius:var(--r-md);margin-bottom:8px;background:var(--surface)}
+.mgCard:hover{border-color:#bfdbfe}
+.mgTop{display:flex;align-items:center;gap:8px}
+.mgTitle{font-size:13px;font-weight:500;flex:1;word-break:break-all}
+.mgTag{font-size:11px;padding:1px 8px;border-radius:20px;background:var(--surface-hover);color:var(--text-2);flex-shrink:0}
+.mgTag.e{background:#ecfdf5;color:#15803d}
+.mgTag.s{background:#eff6ff;color:#1d4ed8}
+.mgMeta{display:flex;flex-wrap:wrap;gap:6px}
+
 /* ---------- 响应式 ---------- */
 @media(max-width:820px){
   .topnav{gap:12px;padding:0 14px}

@@ -242,3 +242,30 @@ def probe(user: str, pwd: str) -> dict:
         "search_ok": bool(r),
         "sample": r["total"] if r else 0,
     }
+
+
+def search_items(keyword: str, user: str = "", pwd: str = "", ttl: int = 30) -> dict:
+    """页面「搜索」页：全站关键字搜索，返回原始条目（含 title/type/size/quality/.../link）"""
+    kw = (keyword or "").strip()
+    if not (kw and user and pwd):
+        return {"ok": False, "count": 0, "data": []}
+    ck = ("__search__", kw.casefold(), user)
+    now = time.time()
+    hit = _cache.get(ck)
+    if hit and (now - hit[0]) < ttl:
+        return hit[1] or {"ok": True, "count": 0, "data": []}
+    cl = _client(user, pwd)
+    cl.throttle()
+    d = cl.get("/api/user/resources/1?q=" + urllib.parse.quote(kw))
+    if not isinstance(d, dict):
+        return {"ok": False, "count": 0, "data": []}
+    items = d.get("data") or []
+    res = {
+        "ok": True,
+        "count": len(items),
+        "data": items,
+        "unlocked": d.get("unlocked"),
+        "cost": d.get("cost"),
+    }
+    _cache[ck] = (now, res)
+    return res

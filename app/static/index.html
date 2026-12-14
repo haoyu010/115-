@@ -38,6 +38,7 @@
     <nav class="topnav__pill">
       <a class="navLink active" data-view="home">首页</a>
       <a class="navLink" data-view="records">记录<span class="navCount" id="navCount">0</span></a>
+      <a class="navLink" data-view="search">搜索</a>
       <a class="navLink" data-view="config">配置</a>
       <a class="navLink" data-view="logs">日志</a>
     </nav>
@@ -294,6 +295,28 @@
       <section class="panel">
         <div class="panelHead"><div><h3>当前生效配置</h3><p class="panelSub">只读，改完上面记得保存</p></div></div>
         <div class="kvGrid" id="cfgEcho"></div>
+      </section>
+    </section>
+
+    <!-- ---------- 搜索 ---------- -->
+    <section class="view hidden" id="view-search">
+      <section class="panel">
+        <div class="panelHead">
+          <div><h3>MediaScout 全站搜索</h3><p class="panelSub">输入片名 / 关键词，直接搜 115 分享 · ED2K · 磁力</p></div>
+          <span class="dim" id="msGCount"></span>
+        </div>
+        <div class="ctrlRow">
+          <input id="msGw" class="inp wide" style="flex:1;min-width:240px;width:auto" placeholder="片名，如 权力的游戏">
+          <button class="btnPrimary" id="btnMsGlobal">搜 索</button>
+        </div>
+        <div class="ctrlRow">
+          <div class="segmented" id="msGType">
+            <button class="seg active" data-t="all">全部</button>
+            <button class="seg" data-t="115">115 分享</button>
+            <button class="seg" data-t="ed2k">ED2K</button>
+          </div>
+        </div>
+        <div id="msGOut"></div>
       </section>
     </section>
 
