@@ -290,6 +290,15 @@ async def sources(req: Request):
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
 
+@app.middleware("http")
+async def _no_cache_static(request: Request, call_next):
+    """静态文件不许浏览器拿旧缓存（改版后 app.js 老缓存会导致新按钮没反应）"""
+    resp = await call_next(request)
+    if request.url.path.startswith("/static/"):
+        resp.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
+    return resp
+
+
 @app.get("/")
 async def index(req: Request):
     return FileResponse(os.path.join(STATIC, "index.html"))
