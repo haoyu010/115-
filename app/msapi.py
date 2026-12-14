@@ -248,7 +248,7 @@ def search_items(keyword: str, user: str = "", pwd: str = "", ttl: int = 30) -> 
     """页面「搜索」页：全站关键字搜索，返回原始条目（含 title/type/size/quality/.../link）"""
     kw = (keyword or "").strip()
     if not (kw and user and pwd):
-        return {"ok": False, "count": 0, "data": []}
+        return {"ok": False, "count": 0, "data": [], "error": "没配 MediaScout 账号（去配置页填）"}
     ck = ("__search__", kw.casefold(), user)
     now = time.time()
     hit = _cache.get(ck)
@@ -256,9 +256,15 @@ def search_items(keyword: str, user: str = "", pwd: str = "", ttl: int = 30) -> 
         return hit[1] or {"ok": True, "count": 0, "data": []}
     cl = _client(user, pwd)
     cl.throttle()
-    d = cl.get("/api/user/resources/1?q=" + urllib.parse.quote(kw))
+    d = None
+    for attempt in range(3):
+        d = cl.get("/api/user/resources/1?q=" + urllib.parse.quote(kw))
+        if isinstance(d, dict):
+            break
+        time.sleep(1.5)
     if not isinstance(d, dict):
-        return {"ok": False, "count": 0, "data": []}
+        return {"ok": False, "count": 0, "data": [],
+                "error": "上游 MediaScout 无响应（39.106.169.21:6161 连上就断），稍等再试"}
     items = d.get("data") or []
     res = {
         "ok": True,
