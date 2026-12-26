@@ -164,6 +164,15 @@ def _match_ep(item: dict, ep: int | None) -> bool:
     return bool(re.search(rf"[Ee]0*{ep}(?!\d)", name))
 
 
+def _match_title(item: dict, title: str) -> bool:
+    """防上游 q 搜索被污染：条目至少要跟片名沾边"""
+    t = re.sub(r"\s+", "", title or "")
+    if not t:
+        return True
+    name = re.sub(r"\s+", "", (item.get("link") or "") + " " + (item.get("title") or ""))
+    return t[:4] in name
+
+
 def _score(item: dict) -> int:
     q = (item.get("quality") or "").lower()
     s = 0
@@ -208,6 +217,50 @@ def lookup(title: str, season: str = "", user: str = "", pwd: str = "",
     cl = _client(user, pwd)
     cl.throttle()
     d = cl.get("/api/user/resources/1?q=" + urllib.parse.quote(title))
+    items = (d or {}).get("data", []) or []
+    items = [it for it in items if _match_title(it, title)]
+    if not items:
+        _cache[ck] = (now, None)
+        return None
+
+    picked = [it for it in items if _match_ep(it, ep)] if ep else items
+    if not picked:
+        picked = items
+    picked = sorted(picked, key=_score, reverse=True)[:max_links]
+
+    share, ed2k, magnet = _bucket(picked)
+    total = len(share) + len(ed2k) + len(magnet)
+    if not total:
+        _cache[ck] = (now, None)
+        return None
+    res = {
+        "share_links": share,
+        "ed2k": ed2k,
+        "magnet": magnet,
+        "total": total,
+        "url": None,
+        "source": "msq",
+    }
+    _cache[ck] = (now, res)
+    return res
+
+
+def lookup_by_tmdb(tmdb_id: str, season: str = "", user: str = "", pwd: str = "",
+                   max_links: int = 5, ttl: int = 1800) -> dict | None:
+    """走 /api/user/resources/<tmdb_id> 按 TMDB 编号直接拿链接（不走被污染的全站 q 搜索）"""
+    tid = str(tmdb_id or "").strip()
+    if not (tid and user and pwd):
+        return None
+    ep = _ep_of(season)
+    ck = ("__tmdb__", tid, ep, user)
+    now = time.time()
+    hit = _cache.get(ck)
+    if hit and (now - hit[0]) < ttl:
+        return hit[1] or None
+
+    cl = _client(user, pwd)
+    cl.throttle()
+    d = cl.get("/api/user/resources/" + urllib.parse.quote(tid))
     items = (d or {}).get("data", []) or []
     if not items:
         _cache[ck] = (now, None)

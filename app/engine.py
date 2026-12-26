@@ -41,12 +41,14 @@ def parse_meta(text):
     season = re.search(r"季集：\s*([^\n｜]+)", t)
     quality = re.search(r"质量：\s*([^\n｜]+)", t)
     size = re.search(r"大小：\s*([^\n｜]+)", t)
+    tmdb = re.search(r"ID[：:]\s*(\d+)", t)
     return {
         "title": title,
         "raw_title": raw_title,
         "season": season.group(1).strip() if season else None,
         "quality": quality.group(1).strip() if quality else None,
         "size": size.group(1).strip() if size else None,
+        "tmdb_id": tmdb.group(1).strip() if tmdb else None,
     }
 
 
@@ -180,11 +182,19 @@ class Engine:
             # 1) MediaScout q 搜索优先：返回明文直链，不扣积分、不校验是否已解锁
             if c.get("ms_enabled", True) and c.get("ms_user") and c.get("ms_pass"):
                 try:
-                    r = await asyncio.to_thread(
-                        msapi.lookup, meta["title"], meta["season"],
-                        c["ms_user"], c["ms_pass"], int(c.get("ms_max_links") or 5))
-                    if r:
-                        self.log(f"msq 命中 {r['total']} 条：{meta['title']} {meta['season']}")
+                    # 优先用消息里的 TMDB ID 走 /api/user/resources/<id>（全站 q 搜索被污染了）
+                    if meta.get("tmdb_id"):
+                        r = await asyncio.to_thread(
+                            msapi.lookup_by_tmdb, meta["tmdb_id"], meta["season"],
+                            c["ms_user"], c["ms_pass"], int(c.get("ms_max_links") or 5))
+                        if r:
+                            self.log(f"msq(TMDB {meta['tmdb_id']}) 命中 {r['total']} 条：{meta['title']} {meta['season']}")
+                    if not r:
+                        r = await asyncio.to_thread(
+                            msapi.lookup, meta["title"], meta["season"],
+                            c["ms_user"], c["ms_pass"], int(c.get("ms_max_links") or 5))
+                        if r:
+                            self.log(f"msq 命中 {r['total']} 条：{meta['title']} {meta['season']}")
                 except Exception as e:
                     self.log(f"msq 异常 {type(e).__name__}: {e}")
             # 2) 资源页兜底
@@ -287,10 +297,12 @@ class Engine:
         title, date = row.get("title"), row.get("date")
         cfg_raw = self.cfg.raw()
         r = None
+        tmdb_id = None
         # 1) 先回源消息看正文自带链接
         try:
             m0 = await c.get_messages(row["src"], ids=row["src_msg"])
             if m0:
+                tmdb_id = parse_meta(m0.message or "").get("tmdb_id")
                 inline = telegraph.extract_links(m0.message or "")
                 if inline["total"]:
                     self.store.set_status(row["src"], row["src_msg"], "hit",
@@ -304,12 +316,20 @@ class Engine:
         # 2) MediaScout q 搜索优先（明文直链，不扣积分）
         if cfg_raw.get("ms_enabled", True) and cfg_raw.get("ms_user") and cfg_raw.get("ms_pass"):
             try:
-                r = await asyncio.to_thread(
-                    msapi.lookup, title, row.get("season") or "",
-                    cfg_raw["ms_user"], cfg_raw["ms_pass"],
-                    int(cfg_raw.get("ms_max_links") or 5))
-                if r:
-                    self.log(f"补链 msq 命中 {r['total']} 条：{title} {row.get('season') or ''}")
+                if tmdb_id:
+                    r = await asyncio.to_thread(
+                        msapi.lookup_by_tmdb, tmdb_id, row.get("season") or "",
+                        cfg_raw["ms_user"], cfg_raw["ms_pass"],
+                        int(cfg_raw.get("ms_max_links") or 5))
+                    if r:
+                        self.log(f"补链 msq(TMDB {tmdb_id}) 命中 {r['total']} 条：{title} {row.get('season') or ''}")
+                if not r:
+                    r = await asyncio.to_thread(
+                        msapi.lookup, title, row.get("season") or "",
+                        cfg_raw["ms_user"], cfg_raw["ms_pass"],
+                        int(cfg_raw.get("ms_max_links") or 5))
+                    if r:
+                        self.log(f"补链 msq 命中 {r['total']} 条：{title} {row.get('season') or ''}")
             except Exception as e:
                 self.log(f"补链 msq 异常 {type(e).__name__}: {e}")
         # 3) 资源页兜底
