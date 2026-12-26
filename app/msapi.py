@@ -160,8 +160,25 @@ def _ep_of(season: str):
 def _match_ep(item: dict, ep: int | None) -> bool:
     if ep is None:
         return True
-    name = (item.get("link") or "") + " " + (item.get("title") or "")
-    return bool(re.search(rf"[Ee]0*{ep}(?!\d)", name))
+    # 只认 filename 里的 SxxEyy 这种写法，不能被哈希/码率里的 e2 误伤
+    link = item.get("link") or ""
+    fn = link.split("|")[2] if link.startswith("ed2k://") and link.count("|") >= 4 else link
+    return bool(re.search(rf"(?i)(?:^|[^0-9a-z])S\d{{1,2}}[._ ]?E0*{ep}(?!\d)", fn or item.get("title") or ""))
+
+
+def _dedupe_check(picked: list[dict]) -> list[dict]:
+    """上游数据里有一批坏条目：多个不同集共用同一个 ed2k hash+size。发现就丢掉。"""
+    hs = {}
+    for it in picked:
+        link = it.get("link") or ""
+        if link.startswith("ed2k://") and link.count("|") >= 5:
+            parts = link.split("|")
+            hs.setdefault(parts[4].lower(), []).append(it)
+    if not hs:
+        return picked
+    if len(hs) == 1 and len(picked) >= 2:
+        return []  # 全是一样的 hash -> 上游脏数据
+    return picked
 
 
 def _match_title(item: dict, title: str) -> bool:
@@ -227,6 +244,7 @@ def lookup(title: str, season: str = "", user: str = "", pwd: str = "",
     if not picked:
         picked = items
     picked = sorted(picked, key=_score, reverse=True)[:max_links]
+    picked = _dedupe_check(picked)
 
     share, ed2k, magnet = _bucket(picked)
     total = len(share) + len(ed2k) + len(magnet)
@@ -270,6 +288,7 @@ def lookup_by_tmdb(tmdb_id: str, season: str = "", user: str = "", pwd: str = ""
     if not picked:
         picked = items
     picked = sorted(picked, key=_score, reverse=True)[:max_links]
+    picked = _dedupe_check(picked)
 
     share, ed2k, magnet = _bucket(picked)
     total = len(share) + len(ed2k) + len(magnet)
