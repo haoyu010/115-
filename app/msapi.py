@@ -178,6 +178,17 @@ def _dedupe_check(picked: list[dict]) -> list[dict]:
         return picked
     if len(hs) == 1 and len(picked) >= 2:
         return []  # 全是一样的 hash -> 上游脏数据
+    # 同 hash 出现在多个条目上（不同文件名）-> 这组全是假数据，剔除；只信 hash 唯一的条目
+    bad = set()
+    for h, group in hs.items():
+        names = set((g.get("link") or "").split("|")[2].strip().lower() for g in group)
+        if len(group) > 1 and len(names) > 1:
+            bad.add(h)
+    if bad:
+        picked = [it for it in picked
+                  if (it.get("link") or "").count("|") < 5
+                  or (it.get("link") or "").split("|")[4].lower() not in bad]
+    return picked
     return picked
 
 
