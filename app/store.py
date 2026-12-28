@@ -93,6 +93,16 @@ class Store:
             r["links"] = []
         return r
 
+    def get_by_srcmsg(self, src, src_msg):
+        r = self._q("SELECT * FROM mirror WHERE src=? AND src_msg=?", (src, src_msg), one=True)
+        if not r:
+            return None
+        try:
+            r["links"] = json.loads(r["links"] or "[]")
+        except Exception:
+            r["links"] = []
+        return r
+
     def _where(self, q=None, status=None):
         sql = " WHERE 1=1"
         args = []

@@ -73,6 +73,7 @@ class Engine:
         self.live_count = 0
         self.progress = {"running": False, "phase": "", "done": 0, "total": 0, "hits": 0, "miss": 0}
         self._cache = {}
+        self._bg = set()
         self._phash = None
         self._phone = None
         self.last_error = None
@@ -199,11 +200,13 @@ class Engine:
                     self.log(f"msq 异常 {type(e).__name__}: {e}")
             # 2) 资源页兜底
             if not r:
-                key = (meta["title"], date_mmdd)
+                key = (meta["title"], date_mmdd, meta.get("quality") or "", meta.get("size") or "")
                 if key in self._cache:
                     r = self._cache[key]
                 else:
-                    r = await asyncio.to_thread(telegraph.try_page, meta["title"], date_mmdd)
+                    r = await asyncio.to_thread(
+                        telegraph.try_page, meta["title"], date_mmdd,
+                        meta.get("quality") or "", meta.get("size") or "")
                     if r:
                         self._cache[key] = r
             # 3) 115 ed2k 全网搜索兜底（内容寻址，同一文件同一 hash）
@@ -256,6 +259,11 @@ class Engine:
         })
         src_tag = _tag_of(r) if has_links else "·无链接"
         self.log(f"镜像 {src}/{msg.id} -> {target}/{sent.id} {src_tag}")
+        if not has_links and meta.get("tmdb_id"):
+            # 上游数据可能晚几分钟才上架：别急着放弃，隔一会儿自己再补一轮
+            t = asyncio.create_task(self._deferred_retry(src, msg.id))
+            self._bg.add(t)
+            t.add_done_callback(self._bg.discard)
         await asyncio.sleep(float(c.get("delay") or 2.5))
         return "hit" if has_links else "miss"
 
@@ -334,7 +342,9 @@ class Engine:
                 self.log(f"补链 msq 异常 {type(e).__name__}: {e}")
         # 3) 资源页兜底
         if not r:
-            r = await asyncio.to_thread(telegraph.try_page, title, date)
+            r = await asyncio.to_thread(
+                telegraph.try_page, title, date,
+                row.get("quality") or "", row.get("size") or "")
         # 4) 115 ed2k 全网搜索兜底
         if not (r and (r.get("share_links") or r.get("ed2k"))) and cfg_raw.get("ed2k_cookie"):
             try:
@@ -399,6 +409,21 @@ class Engine:
                     await asyncio.sleep(float(self.cfg.raw().get("delay") or 2.5))
             self.log(f"补链完成 {fixed}/{len(rows)}")
             return fixed
+
+    async def _deferred_retry(self, src, src_msg, delays=(300, 900, 1800)):
+        """刚转发的 no_links：上游数据常晚几分钟到半小时才上架，隔一会儿自己再补一次。"""
+        for d in delays:
+            await asyncio.sleep(d)
+            try:
+                row = self.store.get_by_srcmsg(src, src_msg)
+                if not row or row.get("status") != "no_links":
+                    return
+                ok = await self.retry_one(row["id"])
+                if ok:
+                    self.log(f"延迟补链成功 {src}/{src_msg}")
+                    return
+            except Exception as e:
+                self.log(f"延迟补链异常 {src}/{src_msg}: {type(e).__name__}: {e}")
 
     async def _poll_loop(self):
         """定时轮询兜底：防止未加入公开频道或 Telethon 推送断连导致漏同步"""

@@ -248,7 +248,6 @@ def lookup(title: str, season: str = "", user: str = "", pwd: str = "",
     items = (d or {}).get("data", []) or []
     items = [it for it in items if _match_title(it, title)]
     if not items:
-        _cache[ck] = (now, None)
         return None
 
     picked = [it for it in items if _match_ep(it, ep)] if ep else items
@@ -260,7 +259,6 @@ def lookup(title: str, season: str = "", user: str = "", pwd: str = "",
     share, ed2k, magnet = _bucket(picked)
     total = len(share) + len(ed2k) + len(magnet)
     if not total:
-        _cache[ck] = (now, None)
         return None
     res = {
         "share_links": share,
@@ -292,7 +290,6 @@ def lookup_by_tmdb(tmdb_id: str, season: str = "", user: str = "", pwd: str = ""
     d = cl.get("/api/user/resources/" + urllib.parse.quote(tid))
     items = (d or {}).get("data", []) or []
     if not items:
-        _cache[ck] = (now, None)
         return None
 
     picked = [it for it in items if _match_ep(it, ep)] if ep else items
@@ -304,7 +301,6 @@ def lookup_by_tmdb(tmdb_id: str, season: str = "", user: str = "", pwd: str = ""
     share, ed2k, magnet = _bucket(picked)
     total = len(share) + len(ed2k) + len(magnet)
     if not total:
-        _cache[ck] = (now, None)
         return None
     res = {
         "share_links": share,

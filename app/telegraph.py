@@ -7,6 +7,7 @@ Telegraph 公开资源页解析（零会员拿 115/ED2K）
 """
 import datetime
 import re
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -66,6 +67,50 @@ def shift(date_mmdd, days):
     return dt.strftime("%m-%d")
 
 
+_RES_RE = re.compile(r"(\d{3,4})\s*[pP]")
+
+
+def _res_of(text):
+    m = _RES_RE.search(text or "")
+    return m.group(1) if m else None
+
+
+def _size_mb(text):
+    m = re.search(r"([\d.]+)\s*(GB|MB)", text or "", re.I)
+    if not m:
+        return None
+    try:
+        v = float(m.group(1))
+    except ValueError:
+        return None
+    return v * 1024 if m.group(2).upper() == "GB" else v
+
+
+def page_ok(r, quality="", size=""):
+    """兜底资源页校验，防止拿到前一天的旧页/对不上号的合集页：
+      1) 页面写了画质 → 分辨率必须跟消息的「质量」一致（2160P/1080P...）
+      2) 页面只有 1 个文件 → 文件大小要跟消息的「大小」差不多
+      3) 老模板页（没 文件/画质 字段）只能按新鲜度判：页面创建超过 24h 当旧页扔掉
+    """
+    if not r:
+        return False
+    page_q = _res_of(r.get("quality") or "")
+    msg_q = _res_of(quality or "")
+    if page_q and msg_q and page_q != msg_q:
+        return False
+    files = r.get("files") or ""
+    m = re.match(r"\s*(\d+)\s*个", files)
+    if m and m.group(1) == "1":
+        a, b = _size_mb(files), _size_mb(size)
+        if a and b and abs(a - b) > max(200.0, a * 0.25):
+            return False
+    if not (r.get("files") or r.get("quality")):
+        dt = r.get("dt")
+        if dt and (time.time() - dt) > 24 * 3600:
+            return False
+    return True
+
+
 def _probe(base, date, depth=3):
     for k in range(1, depth + 1):
         slug = f"{base}-{date}" if k == 1 else f"{base}-{date}-{k}"
@@ -86,6 +131,8 @@ def _probe(base, date, depth=3):
             tt = re.search(r"<title>(.*?)</title>", html)
             body = re.sub(r"<[^>]+>", " ", html)
             size = re.search(r"文件：([^<]+)", body)
+            dtt = re.search(r'"datetime":\s*(\d+)', html)
+            qual = re.search(r"画质：\s*(\d{3,4}[pP])", body)
             return {
                 "url": url,
                 "slug": slug,
@@ -93,17 +140,21 @@ def _probe(base, date, depth=3):
                 "share_links": list(dict.fromkeys(links)),
                 "ed2k": list(dict.fromkeys(ed2k)),
                 "files": size.group(1).strip() if size else None,
+                "quality": qual.group(1) if qual else None,
+                "dt": int(dtt.group(1)) if dtt else None,
             }
     return None
 
 
-def try_page(title, date_mmdd):
+def try_page(title, date_mmdd, quality="", size=""):
     base = slugify(title)
     if not base or not date_mmdd:
         return None
     for d in (date_mmdd, shift(date_mmdd, -1), shift(date_mmdd, 1)):
         r = _probe(base, d)
-        if r:
+        if not r:
+            continue
+        if page_ok(r, quality, size):
             return r
     return None
 
